@@ -1,0 +1,77 @@
+services:
+  mariadb:
+    image: mariadb:11.4
+    environment:
+      MARIADB_DATABASE: microservicesdb
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-root}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mariadb-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  currency-exchange:
+    image: muskanmp/mmv1-currency-exchange-service:0.0.1-SNAPSHOT
+    pull_policy: never
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      naming-server:
+        condition: service_started
+      zipkin-server:
+        condition: service_started
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mariadb://mariadb:3306/microservicesdb
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MARIADB_ROOT_PASSWORD:-root}
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://naming-server:8761/eureka/
+      MANAGEMENT_ZIPKIN_TRACING_ENDPOINT: http://zipkin-server:9411/api/v2/spans
+    ports:
+      - "8000:8000"
+    mem_limit: 700m
+  currency-conversion:
+    image: muskanmp/mmv1-currency_conversion_service:0.0.1-SNAPSHOT
+    pull_policy: never
+    depends_on:
+      naming-server:
+        condition: service_started
+      zipkin-server:
+        condition: service_started
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://naming-server:8761/eureka/
+      MANAGEMENT_ZIPKIN_TRACING_ENDPOINT: http://zipkin-server:9411/api/v2/spans
+    ports:
+      - "8100:8100"
+    mem_limit: 700m
+  api-gateway:
+    image: muskanmp/mmv1-api-gateway:0.0.1-SNAPSHOT
+    pull_policy: never
+    depends_on:
+      naming-server:
+        condition: service_started
+      zipkin-server:
+        condition: service_started
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://naming-server:8761/eureka/
+      MANAGEMENT_ZIPKIN_TRACING_ENDPOINT: http://zipkin-server:9411/api/v2/spans
+    ports:
+      - "8765:8765"
+    mem_limit: 700m
+
+  naming-server:
+    image: muskanmp/mmv1-naming-server:0.0.1-SNAPSHOT
+    mem_limit: 700m
+    ports:
+      - "8761:8761"
+  zipkin-server:
+    image: openzipkin/zipkin:2.23
+    mem_limit: 300m
+    ports:
+      - "9411:9411"
+
+volumes:
+  mariadb-data:
